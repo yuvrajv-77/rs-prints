@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react"
+import brandConfig from "@/data/brandConfig.json"
 import { useStore } from "@nanostores/react"
 import type { Product, ProductVariant } from "@/types/product"
 import { activeVariantImageStore } from "@/stores/product"
@@ -28,9 +29,11 @@ import { addToCart } from "@/stores/cart"
 
 interface ProductConfiguratorProps {
   product: Product
+  categorySlug?: string
+  subcollectionSlug?: string
 }
 
-// Preset standard quantities for custom print orders with tiered bulk savings
+// Preset standard quantities for custom print orders
 const QUANTITY_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 25, 50, 100]
 
 /**
@@ -46,7 +49,11 @@ const QUANTITY_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 25, 50, 100]
  *   Selecting an option changes the gallery photo; clicking a gallery thumbnail switches options.
  * - WhatsApp Lead Generation: Formats an order summary and opens WhatsApp with pre-filled message.
  */
-export default function ProductConfigurator({ product }: ProductConfiguratorProps) {
+export default function ProductConfigurator({
+  product,
+  categorySlug,
+  subcollectionSlug,
+}: ProductConfiguratorProps) {
   const variants = product.variants || []
 
   // 1. Process option groups:
@@ -175,6 +182,113 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
     })
   }
 
+  // 2c. Pre-select variant or option groups from URL query params (e.g. ?variant=..., ?color=..., ?size=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const sp = new URLSearchParams(window.location.search)
+    if (Array.from(sp.keys()).length === 0) return
+
+    const nextSelections: Record<string, string> = {}
+    const variantParam = sp.get("variant")?.trim().toLowerCase()
+
+    if (variantParam && variants.length > 0) {
+      const matchedVariant =
+        variants.find((v) => v.id.toLowerCase() === variantParam) ||
+        variants.find((v) => (v.sku || "").toLowerCase() === variantParam) ||
+        variants.find((v) => v.name.toLowerCase() === variantParam) ||
+        variants.find((v) => v.name.toLowerCase().includes(variantParam))
+
+      if (matchedVariant) {
+        for (const opt of matchedVariant.options) {
+          const gName = opt.group?.name || opt.group?.code || ""
+          if (!gName) continue
+          const matchedGroup = optionGroups.find(
+            (og) =>
+              isMatchingGroup(og.name, gName) ||
+              isMatchingGroup(og.code || "", gName)
+          )
+          const targetKey = matchedGroup?.name || gName
+          nextSelections[targetKey] = opt.name
+        }
+      }
+    }
+
+    // Match individual option group params (e.g. ?colour=White&material=Polyester&size=M)
+    for (const [paramKey, paramVal] of sp.entries()) {
+      if (!paramVal || paramKey === "variant") continue
+      const keyLower = paramKey.trim().toLowerCase()
+      const normalizedKey = keyLower === "color" ? "colour" : keyLower
+      const valLower = paramVal.trim().toLowerCase()
+
+      const matchedGroup = optionGroups.find(
+        (og) =>
+          isMatchingGroup(og.name, normalizedKey) ||
+          isMatchingGroup(og.code || "", normalizedKey) ||
+          isMatchingGroup(og.name, keyLower) ||
+          isMatchingGroup(og.code || "", keyLower)
+      )
+      if (matchedGroup) {
+        const matchedOpt =
+          matchedGroup.options.find((o) => o.name.toLowerCase() === valLower) ||
+          matchedGroup.options.find((o) => o.code.toLowerCase() === valLower) ||
+          matchedGroup.options.find((o) => o.name.toLowerCase().includes(valLower))
+
+        if (matchedOpt) {
+          nextSelections[matchedGroup.name] = matchedOpt.name
+        }
+      }
+    }
+
+    if (Object.keys(nextSelections).length > 0) {
+      setSelectedOptions((prev) => {
+        const merged = { ...prev, ...nextSelections }
+        // Ensure the merged combination actually exists in variants; if not, snap to a valid variant matching nextSelections
+        const exactMatch = variants.some((v) =>
+          Object.entries(merged).every(([gName, val]) =>
+            v.options.some(
+              (o) =>
+                isMatchingGroup(o.group?.name || o.group?.code || "", gName) &&
+                o.name.toLowerCase() === val.toLowerCase()
+            )
+          )
+        )
+        if (!exactMatch && variants.length > 0) {
+          const validVariant = variants.find((v) =>
+            Object.entries(nextSelections).every(([gName, val]) =>
+              v.options.some(
+                (o) =>
+                  isMatchingGroup(o.group?.name || o.group?.code || "", gName) &&
+                  o.name.toLowerCase() === val.toLowerCase()
+              )
+            )
+          )
+          if (validVariant) {
+            const snapped: Record<string, string> = { ...merged }
+            for (const opt of validVariant.options) {
+              const gName = opt.group?.name || opt.group?.code || ""
+              const mg = optionGroups.find(
+                (og) =>
+                  isMatchingGroup(og.name, gName) ||
+                  isMatchingGroup(og.code || "", gName)
+              )
+              if (mg) snapped[mg.name] = opt.name
+            }
+            return snapped
+          }
+        }
+        return merged
+      })
+    }
+
+    const materialParam = sp.get("material")?.trim().toLowerCase()
+    if (materialParam && product.materials?.length) {
+      const matchedMat = product.materials.find((m) =>
+        m.toLowerCase().includes(materialParam)
+      )
+      if (matchedMat) setSelectedMaterial(matchedMat)
+    }
+  }, [variants, optionGroups, product.materials])
+
   // Optional Material & Print Method selections (only shown if configured on product)
   const [selectedMaterial, setSelectedMaterial] = useState<string>(
     product.materials?.[0] || ""
@@ -284,7 +398,7 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
       .join("\n")
 
     const text = encodeURIComponent(
-      `Hi RS Prints, I'd like to place an order:\n` +
+      `Hi ${brandConfig.brand.name}, I'd like to place an order:\n` +
       `Product: ${product.title}\n` +
       (currentVariant ? `Variant: ${currentVariant.name}\n` : "") +
       (optionsSummary ? `${optionsSummary}\n` : "") +
@@ -295,7 +409,7 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
       `Total: ₹${subtotal.toLocaleString("en-IN")}\n\n` +
       `Please confirm proof approval & dispatch timelines.`
     )
-    return `https://wa.me/919876543210?text=${text}`
+    return `${brandConfig.contact.whatsapp.url}?text=${text}`
   }, [product.title, currentVariant, selectedOptions, selectedMaterial, selectedMethod, quantity, unitPrice, subtotal])
 
   // 7. Dynamic URL for "Customize Online" studio passing chosen configuration (colors, size, capacity, quantity, etc.)
@@ -331,6 +445,56 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
 
     return `/customize/${product.slug}?${sp.toString()}`
   }, [product.title, product.slug, selectedOptions, selectedMaterial, selectedMethod, quantity])
+
+  // 8. Dynamic URL for "Request Bulk Quote" passing product & selected variant specifications
+  const bulkQuoteUrl = useMemo(() => {
+    const sp = new URLSearchParams()
+    if (categorySlug) {
+      sp.set("category", categorySlug)
+    }
+    if (subcollectionSlug && subcollectionSlug !== categorySlug) {
+      sp.set("subcategory", subcollectionSlug)
+    }
+    sp.set("product", product.slug)
+    sp.set("productName", product.title)
+
+    if (currentVariant?.name) {
+      sp.set("variant", currentVariant.name)
+    }
+    if (currentVariant?.sku) {
+      sp.set("sku", currentVariant.sku)
+    }
+
+    const optionEntries = Object.entries(selectedOptions).filter(([, val]) => Boolean(val))
+    if (optionEntries.length > 0) {
+      sp.set(
+        "options",
+        optionEntries.map(([group, val]) => `${group}: ${val}`).join(", ")
+      )
+    }
+
+    if (selectedMaterial) {
+      sp.set("material", selectedMaterial)
+    }
+    if (selectedMethod) {
+      sp.set("method", selectedMethod)
+    }
+    if (quantity >= 40) {
+      sp.set("quantity", quantity.toString())
+    }
+
+    return `/bulk-order?${sp.toString()}`
+  }, [
+    categorySlug,
+    subcollectionSlug,
+    product.slug,
+    product.title,
+    currentVariant,
+    selectedOptions,
+    selectedMaterial,
+    selectedMethod,
+    quantity,
+  ])
 
   const handleOptionChange = (groupName: string, value: string) => {
     setSelectedOptions((prev) => {
@@ -652,8 +816,13 @@ export default function ProductConfigurator({ product }: ProductConfiguratorProp
             </Button>
           </a>
 
-          <a href="/contact" className="w-full">
-            <Button variant="outline" size="lg" className="w-full gap-2 h-11 text-xs font-semibold">
+          <a href={bulkQuoteUrl} className="w-full">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full gap-2 h-11 text-xs font-semibold cursor-pointer"
+            >
               <SendIcon className="size-3.5" />
               Request Bulk Quote
             </Button>

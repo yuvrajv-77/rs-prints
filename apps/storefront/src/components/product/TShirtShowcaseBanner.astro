@@ -1,0 +1,104 @@
+---
+/**
+ * Static Custom T-Shirts Showcase Section
+ *
+ * Renders a 5-card grid of custom T-shirt variants on the homepage without
+ * client-side JavaScript or API queries. Each card links directly to the real
+ * product detail page with query parameters to pre-select its matching variant.
+ */
+export interface TShirtVariantCard {
+  label: string
+  href: string
+  image: string
+  alt: string
+  isCover?: boolean
+}
+
+interface Props {
+  title?: string
+  items?: TShirtVariantCard[]
+}
+
+const {
+  title = "Custom T-Shirts",
+  items = [
+    {
+      label: "Black Cotton",
+      href: "/products/app-round-tshirt?colour=Black&material=Cotton",
+      image: "/mockups/mockup-black-tshirt-round.png",
+      alt: "Black Cotton Round-Neck T-Shirt",
+    },
+    {
+      label: "White Cotton",
+      href: "/products/app-round-tshirt?colour=White&material=Cotton",
+      image: "/mockups/mockup-white-tshirt-round.png",
+      alt: "White Cotton Round-Neck T-Shirt",
+    },
+    {
+      label: "Sports Poly",
+      href: "/products/app-round-tshirt?colour=White&material=Polyester",
+      image: "/categories/clothing.jpg",
+      alt: "White Polyester Custom T-Shirt",
+      isCover: true,
+    },
+    {
+      label: "White Collar",
+      href: "/products/app-collar-tshirt?colour=White",
+      image: "/mockups/mockup-white-tshirt-round-backside.png",
+      alt: "White Collar Polo T-Shirt",
+    },
+    {
+      label: "Black Collar",
+      href: "/products/app-collar-tshirt?colour=Black",
+      image: "/mockups/mockup-black-tshirt-round-backside.png",
+      alt: "Black Collar Polo T-Shirt",
+    },
+  ],
+} = Astro.props
+---
+
+<section aria-labelledby="tshirt-showcase-heading" class="container mx-auto px-4 space-y-6">
+  <!-- Centered Section Heading -->
+  <div class="text-center space-y-2.5">
+    <h2
+      id="tshirt-showcase-heading"
+      class="text-xl sm:text-2xl md:text-3xl font-heading font-bold text-foreground tracking-tight"
+    >
+      {title}
+    </h2>
+    <div aria-hidden="true" class="mx-auto h-1 w-24 rounded-full bg-primary" />
+  </div>
+
+  <!-- 5-Card T-Shirt Variants Grid -->
+  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4">
+    {
+      items.map((item) => (
+        <a
+          href={item.href}
+          data-astro-prefetch="hover"
+          class="group block rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary/50"
+        >
+          <article class="relative aspect-[4/5] w-full overflow-hidden rounded-2xl border border-border/70 bg-muted/40 shadow-xs transition-all duration-200 group-hover:-translate-y-1 group-hover:border-primary/60 group-hover:shadow-md">
+            <img
+              src={item.image}
+              alt={item.alt}
+              class:list={[
+                "h-full w-full transition-transform duration-500 ease-out group-hover:scale-105",
+                item.isCover ? "object-cover object-center" : "object-contain p-3 sm:p-4",
+              ]}
+              loading="lazy"
+              decoding="async"
+            />
+
+            <!-- Bottom Centered Pill Label -->
+            <div class="pointer-events-none absolute inset-x-3 bottom-3.5 flex justify-center">
+              <span class="rounded-lg bg-foreground/85 text-background backdrop-blur-md px-3.5 py-1.5 text-xs sm:text-sm font-semibold shadow-sm tracking-tight">
+                {item.label}
+              </span>
+            </div>
+          </article>
+        </a>
+      ))
+    }
+  </div>
+</section>

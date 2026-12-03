@@ -5,11 +5,11 @@ import HeroBannerSlider from "@/components/HeroBannerSlider"
 import CategoryCarousel from "@/components/CategoryCarousel"
 import CustomerFavoritesCarousel from "@/components/product/CustomerFavoritesCarousel"
 import ProductCarousel from "@/components/product/ProductCarousel"
+import TShirtShowcaseBanner from "@/components/product/TShirtShowcaseBanner.astro"
 import { getProductBySlug } from "@/data/products"
 import { getCollectionProducts, getFeaturedProducts } from "@/lib/vendure/queries/products"
 import { getAllCategories } from "@/lib/catalog"
 import { setEdgeCache, CACHE_PRESETS } from "@/lib/cache"
-import brandConfig from "@/data/brandConfig.json"
 
 // ============================================================================
 // CLOUDFLARE EDGE CACHING
@@ -22,15 +22,12 @@ setEdgeCache(Astro.response, CACHE_PRESETS.CATALOG)
 import {
   Sparkles,
   ArrowRight,
-  Layers,
   Clock,
   Package,
   ShieldCheck,
   ChevronRight,
-  CheckCircle2,
   Palette,
   Truck,
-  MessageCircle,
   ThumbsUp,
   Award,
   Sparkle,
@@ -179,6 +176,9 @@ const homeCategories = catalogCategories
       />
     </div>
 
+    <!-- 3. Static Custom T-Shirts & Variants Banner -->
+    <TShirtShowcaseBanner />
+
     <!-- 4. Customer Favorites / Featured Best Sellers Carousel -->
     <div class="space-y-4">
       <CustomerFavoritesCarousel items={featuredProducts} client:load />
@@ -202,61 +202,5 @@ const homeCategories = catalogCategories
         </a>
       </div>
     </div>
-
-   
-    <!-- 7. Bulk & Corporate Orders Highlight Banner Card -->
-    <section class="container mx-auto px-4">
-      <div class="relative rounded-3xl border border-primary/30 bg-gradient-to-br from-card via-card to-primary/5 p-6 sm:p-10 md:p-12 shadow-xs overflow-hidden flex flex-col md:flex-row items-center justify-between gap-8">
-        <!-- Subtle Glow Backdrop -->
-        <div class="absolute -right-20 -bottom-20 size-80 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
-
-        <div class="space-y-4 max-w-xl z-10">
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-primary/20 text-foreground border border-primary/40">
-            <Layers class="size-3.5 text-primary" />
-            Corporate & Bulk Solutions
-          </div>
-          <h2 class="text-2xl sm:text-3xl md:text-4xl font-heading font-bold text-foreground tracking-tight leading-tight">
-            Planning a Bulk Order or Corporate Gifting?
-          </h2>
-          <p class="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Get customized staff merchandise, college fest tees, wedding souvenirs, and promotional kits with free digital proofs and tiered volume discounts up to 45%.
-          </p>
-
-          <div class="flex flex-wrap gap-x-5 gap-y-2 pt-1 text-xs text-foreground font-medium">
-            <span class="inline-flex items-center gap-1.5">
-              <CheckCircle2 class="size-4 text-emerald-500" />
-              Free digital mockup proof
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <CheckCircle2 class="size-4 text-emerald-500" />
-              GST invoice & bulk packaging
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <CheckCircle2 class="size-4 text-emerald-500" />
-              Pan-India direct delivery
-            </span>
-          </div>
-        </div>
-
-        <div class="flex flex-col sm:flex-row md:flex-col lg:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto z-10 shrink-0">
-          <a
-            href="/bulk-order"
-            class="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-primary text-primary-foreground font-semibold text-sm shadow-sm hover:brightness-105 active:scale-[0.98] transition-all text-center"
-          >
-            Get Bulk Quote
-            <ArrowRight class="size-4" />
-          </a>
-          <a
-            href={brandConfig.contact.whatsapp.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl border border-border bg-background hover:bg-muted text-foreground text-sm font-medium transition-all text-center"
-          >
-            <MessageCircle class="size-4 text-emerald-600" />
-            Talk on WhatsApp
-          </a>
-        </div>
-      </div>
-    </section>
   </div>
 </Layout>
