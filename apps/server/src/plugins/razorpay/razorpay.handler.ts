@@ -19,7 +19,11 @@ export const razorpayPaymentHandler = new PaymentMethodHandler({
     },
   },
   createPayment: async (ctx, order, amount, args, metadata) => {
-    const keySecret = args.keySecret || process.env.RAZORPAY_KEY_SECRET;
+    const keySecret = (
+      args.keySecret ||
+      process.env.RAZORPAY_KEY_SECRET ||
+      ''
+    ).trim();
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = metadata;
 
     if (!razorpay_payment_id) {
@@ -50,21 +54,28 @@ export const razorpayPaymentHandler = new PaymentMethodHandler({
     }
 
     // Cryptographic HMAC-SHA256 signature verification
-    if (razorpay_order_id && razorpay_signature) {
-      const body = `${razorpay_order_id}|${razorpay_payment_id}`;
-      const expectedSignature = crypto
-        .createHmac('sha256', keySecret)
-        .update(body)
-        .digest('hex');
+    if (!razorpay_order_id || !razorpay_signature) {
+      return {
+        amount: order.totalWithTax,
+        state: 'Declined' as const,
+        errorMessage: 'Missing Razorpay signature verification data',
+        metadata,
+      };
+    }
 
-      if (expectedSignature !== razorpay_signature) {
-        return {
-          amount: order.totalWithTax,
-          state: 'Declined' as const,
-          errorMessage: 'Invalid Razorpay payment signature',
-          metadata,
-        };
-      }
+    const body = `${razorpay_order_id}|${razorpay_payment_id}`;
+    const expectedSignature = crypto
+      .createHmac('sha256', keySecret)
+      .update(body)
+      .digest('hex');
+
+    if (expectedSignature !== razorpay_signature) {
+      return {
+        amount: order.totalWithTax,
+        state: 'Declined' as const,
+        errorMessage: 'Invalid Razorpay payment signature',
+        metadata,
+      };
     }
 
     return {

@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useRef, useEffect } from "react"
+import brandConfig from "@/data/brandConfig.json"
 import { cn } from "cn"
 import {
   NAVIGATION_CATEGORIES,
@@ -233,21 +234,21 @@ export default function Navbar({ activeCollectionSlugs }: NavbarProps) {
             <div className="flex items-center gap-2">
               <span className="font-semibold text-foreground">Email:</span>
               <a
-                href="mailto:support@thersprints.com"
+                href={`mailto:${brandConfig.contact.email.support}`}
                 className="text-primary hover:underline"
               >
-                support@thersprints.com
+                {brandConfig.contact.email.support}
               </a>
             </div>
             <div className="flex items-center gap-2">
               <span className="font-semibold text-foreground">Hours:</span>
-              <span>Mon – Sat: 9:30 AM – 7:30 PM</span>
+              <span>{brandConfig.contact.hours.short}</span>
             </div>
           </div>
         </div>
 
         <a
-          href="https://wa.me/919876543210"
+          href={brandConfig.contact.whatsapp.url}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between text-xs font-semibold text-primary hover:underline"

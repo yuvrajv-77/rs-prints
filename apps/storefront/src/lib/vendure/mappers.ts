@@ -233,7 +233,7 @@ export function mapVendureProductToStorefrontProduct(vp: any): Product {
     faqs: [
       {
         q: "What is the minimum order quantity?",
-        a: "You can order as few as 1 piece! Bulk discounts automatically apply for larger orders.",
+        a: "You can order as few as 1 piece! For orders of 40+ units, you can also request a custom bulk quote.",
       },
       {
         q: "Can I preview my design before final printing?",
@@ -244,29 +244,7 @@ export function mapVendureProductToStorefrontProduct(vp: any): Product {
         a: "We accept PNG, JPG, PDF, SVG, AI, and PSD files. High resolution (300 DPI) is recommended.",
       },
     ],
-    pricingTiers: [
-      {
-        quantityRange: "1 - 9 Pcs",
-        minQty: 1,
-        price: startingPrice,
-        discountPercent: "Standard",
-        savingsLabel: "Single pieces",
-      },
-      {
-        quantityRange: "10 - 49 Pcs",
-        minQty: 10,
-        price: `₹${Math.round(minPriceNumber * 0.9)}`,
-        discountPercent: "10% OFF",
-        savingsLabel: "Bulk Saver",
-      },
-      {
-        quantityRange: "50+ Pcs",
-        minQty: 50,
-        price: `₹${Math.round(minPriceNumber * 0.8)}`,
-        discountPercent: "20% OFF",
-        savingsLabel: "Wholesale",
-      },
-    ],
+    pricingTiers: [],
   };
 }
 

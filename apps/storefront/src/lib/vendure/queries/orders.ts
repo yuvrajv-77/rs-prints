@@ -8,6 +8,29 @@ export type OrderLineCustomFields = {
   customizationData?: string | null;
 };
 
+export type OrderFulfillment = {
+  id: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  state: string;
+  method: string;
+  trackingCode?: string | null;
+};
+
+export type OrderPayment = {
+  id: string;
+  method: string;
+  amount: number;
+  state: string;
+  transactionId?: string | null;
+  errorMessage?: string | null;
+};
+
+export type OrderDetails = ActiveOrder & {
+  payments: OrderPayment[];
+  fulfillments: OrderFulfillment[];
+};
+
 export type ActiveOrderLine = ActiveOrderFieldsFragment["lines"][number] & {
   customFields?: OrderLineCustomFields | null;
 };
@@ -364,6 +387,128 @@ const GET_ORDER_BY_CODE_WITH_CUSTOM_FIELDS = `
         transactionId
         errorMessage
       }
+      fulfillments {
+        id
+        createdAt
+        updatedAt
+        state
+        method
+        trackingCode
+      }
+    }
+  }
+`;
+
+const GET_ORDER_BY_CODE_WITH_FULFILLMENTS = `
+  query GetOrderByCodeWithFulfillments($code: String!) {
+    orderByCode(code: $code) {
+      id
+      code
+      state
+      active
+      orderPlacedAt
+      totalQuantity
+      subTotal
+      subTotalWithTax
+      total
+      totalWithTax
+      shipping
+      shippingWithTax
+      couponCodes
+      customer {
+        id
+        firstName
+        lastName
+        emailAddress
+        phoneNumber
+      }
+      shippingAddress {
+        fullName
+        company
+        streetLine1
+        streetLine2
+        city
+        province
+        postalCode
+        country
+        countryCode
+        phoneNumber
+      }
+      shippingLines {
+        id
+        priceWithTax
+        shippingMethod {
+          id
+          code
+          name
+          description
+        }
+      }
+      discounts {
+        description
+        amount
+        amountWithTax
+      }
+      lines {
+        id
+        quantity
+        linePrice
+        linePriceWithTax
+        unitPrice
+        unitPriceWithTax
+        discountedUnitPriceWithTax
+        featuredAsset {
+          id
+          preview
+        }
+        productVariant {
+          id
+          name
+          sku
+          price
+          priceWithTax
+          stockLevel
+          featuredAsset {
+            id
+            preview
+          }
+          product {
+            id
+            name
+            slug
+            featuredAsset {
+              id
+              preview
+            }
+          }
+          options {
+            id
+            code
+            name
+            group {
+              id
+              code
+              name
+            }
+          }
+        }
+      }
+      payments {
+        id
+        method
+        amount
+        state
+        transactionId
+        errorMessage
+      }
+      fulfillments {
+        id
+        createdAt
+        updatedAt
+        state
+        method
+        trackingCode
+      }
     }
   }
 `;
@@ -505,10 +650,10 @@ export async function getEligiblePaymentMethods() {
   return result.eligiblePaymentMethods || [];
 }
 
-export async function getOrderByCode(code: string) {
+export async function getOrderByCode(code: string): Promise<OrderDetails | null> {
   if (orderLineCustomFieldsQuerySupported !== false) {
     try {
-      const result = await vendureClient.request<{ orderByCode?: any }>(
+      const result = await vendureClient.request<{ orderByCode?: OrderDetails | null }>(
         GET_ORDER_BY_CODE_WITH_CUSTOM_FIELDS,
         { code }
       );
@@ -517,9 +662,10 @@ export async function getOrderByCode(code: string) {
       return {
         ...result.orderByCode,
         payments: result.orderByCode.payments || [],
+        fulfillments: result.orderByCode.fulfillments || [],
       };
-    } catch (err: any) {
-      const msg = String(err?.message || "");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err || "");
       if (msg.includes("customFields") || msg.includes("customizationId")) {
         orderLineCustomFieldsQuerySupported = false;
       } else {
@@ -528,11 +674,15 @@ export async function getOrderByCode(code: string) {
     }
   }
 
-  const result = await vendureClient.request(GET_ORDER_BY_CODE, { code });
+  const result = await vendureClient.request<{ orderByCode?: OrderDetails | null }>(
+    GET_ORDER_BY_CODE_WITH_FULFILLMENTS,
+    { code }
+  );
   if (!result.orderByCode) return null;
   return {
-    ...useFragment(ACTIVE_ORDER_FRAGMENT, result.orderByCode),
+    ...result.orderByCode,
     payments: result.orderByCode.payments || [],
+    fulfillments: result.orderByCode.fulfillments || [],
   };
 }
 

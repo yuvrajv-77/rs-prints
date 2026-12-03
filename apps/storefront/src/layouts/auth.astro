@@ -1,5 +1,6 @@
 ---
 import "@/styles/global.css"
+import brandConfig from "@/data/brandConfig.json"
 
 interface Props {
   title?: string
@@ -13,7 +14,7 @@ const {
   canonicalUrl = "/auth",
 } = Astro.props
 
-const siteUrl = "https://devjsonsandbox.pages.dev"
+const siteUrl = brandConfig.brand.siteUrl
 const finalCanonical = canonicalUrl ? `${siteUrl}${canonicalUrl}` : siteUrl
 ---
 

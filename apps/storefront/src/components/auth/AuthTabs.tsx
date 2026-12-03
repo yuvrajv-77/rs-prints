@@ -3,6 +3,11 @@
 import { useState, useEffect } from "react"
 import { useForm } from "@tanstack/react-form"
 import BrandLogo from "@/components/BrandLogo"
+import {
+  sanitizeIndianPhone,
+  validateIndianPhone,
+  formatIndianPhone,
+} from "@/lib/phone"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
@@ -212,12 +217,7 @@ export default function AuthTabs({ initialTab = "signin" }: AuthTabsProps) {
         const firstName = spaceIdx > -1 ? trimmedName.slice(0, spaceIdx) : trimmedName
         const lastName = spaceIdx > -1 ? trimmedName.slice(spaceIdx + 1).trim() : ""
 
-        const rawPhone = value.phone ? value.phone.replace(/\D/g, "") : ""
-        const cleanPhone =
-          rawPhone.length === 12 && rawPhone.startsWith("91")
-            ? rawPhone.slice(2)
-            : rawPhone
-        const formattedPhone = cleanPhone ? `+91 ${cleanPhone}` : undefined
+        const formattedPhone = formatIndianPhone(value.phone) || undefined
 
         const data = await registerCustomer({
           emailAddress: value.email.trim().toLowerCase(),
@@ -1016,17 +1016,7 @@ export default function AuthTabs({ initialTab = "signin" }: AuthTabsProps) {
                 <signUpForm.Field
                   name="phone"
                   validators={{
-                    onChange: ({ value }) => {
-                      const digits = (value || "").replace(/\D/g, "")
-                      if (!digits) return "Phone number is required."
-                      if (digits.length !== 10) {
-                        return "Please enter a valid 10-digit mobile number."
-                      }
-                      if (!/^[6-9]\d{9}$/.test(digits)) {
-                        return "Please enter a valid Indian mobile number starting with 6, 7, 8, or 9."
-                      }
-                      return undefined
-                    },
+                    onChange: ({ value }) => validateIndianPhone(value, true),
                   }}
                 >
                   {(field) => {
@@ -1055,11 +1045,7 @@ export default function AuthTabs({ initialTab = "signin" }: AuthTabsProps) {
                             value={field.state.value}
                             onBlur={field.handleBlur}
                             onChange={(e) => {
-                              let val = e.target.value.replace(/\D/g, "")
-                              if (val.length === 12 && val.startsWith("91")) {
-                                val = val.slice(2)
-                              }
-                              field.handleChange(val.slice(0, 10))
+                              field.handleChange(sanitizeIndianPhone(e.target.value))
                             }}
                             placeholder="98765 43210"
                             autoComplete="tel-national"

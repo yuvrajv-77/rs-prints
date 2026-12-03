@@ -4,8 +4,9 @@ import {
     DefaultSchedulerPlugin,
     DefaultSearchPlugin,
     VendureConfig,
-    AccountRegistrationEvent,
+    CustomerHistoryEntry,
     CustomerService,
+    HistoryEntryEvent,
     OrderStateTransitionEvent,
     EntityHydrator,
     Injector,
@@ -24,8 +25,20 @@ import {
 // import { AssetServerPlugin } from '@vendure/asset-server-plugin';
 import { DashboardPlugin } from '@vendure/dashboard/plugin';
 import { GraphiqlPlugin } from '@vendure/graphiql-plugin';
+import { McpPlugin } from '@vendure/mcp-plugin';
 import dotenv from 'dotenv';
 import path from 'path';
+import fs from 'fs';
+
+// Resolve brandConfig siteUrl if available
+let brandSiteUrl = 'https://thersprints.in';
+try {
+    const brandConfigPath = path.join(__dirname, '../../storefront/src/data/brandConfig.json');
+    if (fs.existsSync(brandConfigPath)) {
+        const parsed = JSON.parse(fs.readFileSync(brandConfigPath, 'utf-8'));
+        if (parsed?.brand?.siteUrl) brandSiteUrl = parsed.brand.siteUrl;
+    }
+} catch {}
 
 // Explicitly load .env from apps/server/.env regardless of where the command is executed
 dotenv.config({ path: process.env.ENV_FILE || path.join(__dirname, '../.env.test') });
@@ -99,16 +112,29 @@ const serverPort = +process.env.PORT || +process.env.VENDURE_SERVER_PORT || 3000
 
 /**
  * Welcome Email Handler for new customer registrations.
- * Automatically sends a personalized, branded welcome email via Hostinger SMTP.
+ * Listens to CUSTOMER_REGISTERED history events so it fires even when
+ * authOptions.requireVerification is false (when Vendure skips AccountRegistrationEvent).
  */
 export const welcomeEmailHandler = new EmailEventListener('welcome')
-    .on(AccountRegistrationEvent)
+    .on(HistoryEntryEvent)
+    .filter(
+        event =>
+            event.historyType === 'customer' &&
+            event.type === 'created' &&
+            event.entity.type === 'CUSTOMER_REGISTERED',
+    )
     .loadData(async ({ event, injector }) => {
         const customerService = injector.get(CustomerService);
-        const customer = await customerService.findOneByUserId(event.ctx, event.user.id);
+        const entry = event.entity as CustomerHistoryEntry;
+        const customer = entry.customer?.id
+            ? await customerService.findOne(event.ctx, entry.customer.id)
+            : undefined;
+        if (!customer?.emailAddress) {
+            throw new Error(`Welcome email skipped: customer ${entry.customer?.id ?? 'unknown'} has no emailAddress`);
+        }
         return { customer };
     })
-    .setRecipient(event => event.user.identifier)
+    .setRecipient(event => event.data.customer.emailAddress)
     .setFrom('{{ fromAddress }}')
     .setSubject('Welcome to RS Prints! 🎉 Your account is ready')
     .setTemplateVars(event => ({
@@ -321,10 +347,10 @@ export const config: VendureConfig = {
             globalTemplateVars: {
                 fromAddress: `"${process.env.EMAIL_FROM_NAME || 'RS Prints'}" <${process.env.EMAIL_FROM_ADDRESS || 'support@thersprints.com'}>`,
                 orderFromAddress: `"${process.env.ORDER_EMAIL_FROM_NAME || 'RS Prints Orders'}" <${process.env.ORDER_EMAIL_FROM_ADDRESS || 'orders@thersprints.com'}>`,
-                storefrontUrl: process.env.STOREFRONT_URL || 'https://rs-prints.y74125.workers.dev',
-                verifyEmailAddressUrl: `${process.env.STOREFRONT_URL || 'https://rs-prints.y74125.workers.dev'}/verify`,
-                passwordResetUrl: `${process.env.STOREFRONT_URL || 'https://rs-prints.y74125.workers.dev'}/password-reset`,
-                changeEmailAddressUrl: `${process.env.STOREFRONT_URL || 'https://rs-prints.y74125.workers.dev'}/verify-email-address-change`,
+                storefrontUrl: process.env.STOREFRONT_URL || brandSiteUrl,
+                verifyEmailAddressUrl: `${process.env.STOREFRONT_URL || brandSiteUrl}/verify`,
+                passwordResetUrl: `${process.env.STOREFRONT_URL || brandSiteUrl}/password-reset`,
+                changeEmailAddressUrl: `${process.env.STOREFRONT_URL || brandSiteUrl}/verify-email-address-change`,
             },
             ...(process.env.SMTP_HOST
                 ? {
@@ -350,6 +376,20 @@ export const config: VendureConfig = {
                 ? path.join(__dirname, '../dist/dashboard')
                 : path.join(__dirname, 'dashboard'),
         }),
+        McpPlugin.init(
+            process.env.MCP_TOKEN_SECRET
+                ? {
+                    oauth: {
+                        tokenSecret: process.env.MCP_TOKEN_SECRET,
+                        ...(process.env.MCP_ISSUER
+                            ? { issuer: process.env.MCP_ISSUER }
+                            : !IS_DEV
+                                ? { issuer: 'https://rs-prints-api.duckdns.org' }
+                                : {}),
+                    },
+                }
+                : undefined,
+        ),
 
         RazorpayPlugin,
         CustomizationPlugin,

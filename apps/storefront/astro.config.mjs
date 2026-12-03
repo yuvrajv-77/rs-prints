@@ -5,10 +5,15 @@ import { defineConfig } from "astro/config"
 import cloudflare from "@astrojs/cloudflare"
 import react from "@astrojs/react"
 import sitemap from "@astrojs/sitemap"
+import fs from "node:fs"
+
+const brandConfig = JSON.parse(
+  fs.readFileSync(new URL("./src/data/brandConfig.json", import.meta.url), "utf-8")
+)
 
 // https://astro.build/config
 export default defineConfig({
-  site: "https://rs-prints.y74125.workers.dev/",
+  site: brandConfig.brand.siteUrl,
   output: "server",
   adapter: cloudflare(),
   prefetch: {

@@ -1,6 +1,7 @@
 ---
 import Layout from "@/layouts/main.astro"
 import type { Product } from "@/types/product"
+import brandConfig from "@/data/brandConfig.json"
 import { getRelatedProductsFromCollection } from "@/lib/catalog"
 import ProductGallery from "@/components/product/ProductGallery"
 import ProductConfigurator from "@/components/product/ProductConfigurator"
@@ -34,6 +35,16 @@ interface Props {
 
 const { product, subcollection, parentCollection } = Astro.props
 
+const hasValidParent =
+  Boolean(parentCollection?.slug) &&
+  parentCollection?.name !== "__root_collection__" &&
+  parentCollection?.id !== "1"
+
+const effectiveCategorySlug = hasValidParent
+  ? parentCollection?.slug
+  : subcollection?.slug
+const effectiveSubcollectionSlug = hasValidParent ? subcollection?.slug : undefined
+
 const relatedProducts = await getRelatedProductsFromCollection({
   currentSlug: product.slug,
   subcollectionSlug: subcollection?.slug,
@@ -52,14 +63,14 @@ const schemaMarkup = [
     image: product.images.map((img) => img.url),
     brand: {
       "@type": "Brand",
-      name: "RS Prints"
+      name: brandConfig.brand.name
     },
     offers: {
       "@type": "Offer",
       price: product.startingPriceNumber,
       priceCurrency: "INR",
       availability: "https://schema.org/InStock",
-      url: `https://rsprints.in/products/${product.slug}`
+      url: `${brandConfig.brand.siteUrl}/products/${product.slug}`
     },
     aggregateRating: {
       "@type": "AggregateRating",
@@ -143,7 +154,12 @@ const schemaMarkup = [
 
       <!-- Right Column: Product Details & Configurator -->
       <div class="lg:col-span-6">
-        <ProductConfigurator client:load product={product} />
+        <ProductConfigurator
+          client:load
+          product={product}
+          categorySlug={effectiveCategorySlug}
+          subcollectionSlug={effectiveSubcollectionSlug}
+        />
       </div>
     </div>
     
@@ -160,12 +176,12 @@ const schemaMarkup = [
         Need Bulk Corporate Quotes or Custom Art Proofing?
       </h3>
       <p class="text-sm md:text-base text-muted-foreground max-w-xl mx-auto">
-        Speak directly with our print specialists for institutional inquiries, Pantone color matching, and volume discounts.
+        Speak directly with our print specialists for institutional inquiries, Pantone color matching, and custom bulk quotes.
       </p>
       <div class="pt-2 flex flex-wrap items-center justify-center gap-3">
         <a
-          href={`https://wa.me/919876543210?text=${encodeURIComponent(
-            `Hi RS Prints, I have a bulk printing requirement for ${product.title}.`
+          href={`${brandConfig.contact.whatsapp.url}?text=${encodeURIComponent(
+            `Hi ${brandConfig.brand.name}, I have a bulk printing requirement for ${product.title}.`
           )}`}
           target="_blank"
           rel="noopener noreferrer"

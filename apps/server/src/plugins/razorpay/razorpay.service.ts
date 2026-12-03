@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { RequestContext, Order, UserInputError } from '@vendure/core';
+import {
+  RequestContext,
+  Order,
+  UserInputError,
+  PaymentMethodService,
+} from '@vendure/core';
 import Razorpay from 'razorpay';
 
 export interface RazorpayOrderData {
@@ -11,18 +16,59 @@ export interface RazorpayOrderData {
 
 @Injectable()
 export class RazorpayService {
-  async createRazorpayOrder(ctx: RequestContext, order: Order): Promise<RazorpayOrderData> {
-    if (!order || !order.lines || order.lines.length === 0) {
-      throw new UserInputError('Cannot create Razorpay order for an empty cart');
+  constructor(private paymentMethodService: PaymentMethodService) {}
+
+  private async resolveCredentials(
+    ctx: RequestContext,
+  ): Promise<{ keyId: string; keySecret: string }> {
+    let dashboardKeyId = '';
+    let dashboardKeySecret = '';
+
+    try {
+      const activeMethods =
+        await this.paymentMethodService.getActivePaymentMethods(ctx);
+      const razorpayMethod = activeMethods.find(
+        (pm) => pm.handler?.code === 'razorpay' || pm.code === 'razorpay',
+      );
+      const args = razorpayMethod?.handler?.args || [];
+      dashboardKeyId =
+        args.find((a) => a.name === 'keyId')?.value?.trim() || '';
+      dashboardKeySecret =
+        args.find((a) => a.name === 'keySecret')?.value?.trim() || '';
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        'Failed to read Razorpay credentials from PaymentMethod:',
+        msg,
+      );
     }
 
-    const keyId = process.env.RAZORPAY_KEY_ID || '';
-    const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
+    const keyId =
+      dashboardKeyId || (process.env.RAZORPAY_KEY_ID || '').trim();
+    const keySecret =
+      dashboardKeySecret || (process.env.RAZORPAY_KEY_SECRET || '').trim();
+
+    return { keyId, keySecret };
+  }
+
+  async createRazorpayOrder(
+    ctx: RequestContext,
+    order: Order,
+  ): Promise<RazorpayOrderData> {
+    if (!order || !order.lines || order.lines.length === 0) {
+      throw new UserInputError(
+        'Cannot create Razorpay order for an empty cart',
+      );
+    }
+
+    const { keyId, keySecret } = await this.resolveCredentials(ctx);
     const isPlaceholder =
       !keyId ||
       keyId === 'rzp_test_placeholder' ||
+      keyId.includes('placeholder') ||
       !keySecret ||
-      keySecret === 'placeholder_secret';
+      keySecret === 'placeholder_secret' ||
+      keySecret.startsWith('placeholder');
 
     const amountInPaise = Math.round(order.totalWithTax);
 
@@ -50,8 +96,15 @@ export class RazorpayService {
           currency: rzpOrder.currency,
           keyId,
         };
-      } catch (err: any) {
-        console.warn('Razorpay API call failed, falling back to mock response in dev:', err?.message || err);
+      } catch (err: unknown) {
+        const errMsg =
+          (err as { error?: { description?: string }; message?: string })?.error
+            ?.description ||
+          (err instanceof Error ? err.message : String(err));
+        console.error('Razorpay API order creation failed:', errMsg);
+        throw new UserInputError(
+          `Razorpay order creation failed: ${errMsg || 'Invalid Razorpay credentials or gateway error'}`,
+        );
       }
     }
 

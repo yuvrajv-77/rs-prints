@@ -1,12 +1,12 @@
 ---
 import Layout from "@/layouts/main.astro"
-import BulkOrderForm from "@/components/bulk-order/BulkOrderForm"
+import BulkOrderForm, { type BulkCatalogCategory } from "@/components/bulk-order/BulkOrderForm"
+import { getAllCategories } from "@/lib/catalog"
 import { setEdgeCache, CACHE_PRESETS } from "@/lib/cache"
 
-// CLOUDFLARE EDGE CACHING: Bulk order landing page cached at edge for 1 hour
-setEdgeCache(Astro.response, CACHE_PRESETS.MARKETING)
+// CLOUDFLARE EDGE CACHING: Bulk order page uses live catalog collections & products
+setEdgeCache(Astro.response, CACHE_PRESETS.CATALOG)
 import { Card } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import {
   Breadcrumb,
   BreadcrumbList,
@@ -15,17 +15,42 @@ import {
   BreadcrumbSeparator,
   BreadcrumbPage,
 } from "@/components/ui/breadcrumb"
-import {
-  CheckCircle2,
-  PhoneCall,
-  Mail,
-  Layers,
-} from "lucide-react"
+import { PhoneCall, Mail } from "lucide-react"
 import brandConfig from "@/data/brandConfig.json"
 
 const title = "Bulk Orders & Corporate Custom Printing - RS Prints"
 const description =
-  "Order custom printed apparel, drinkware, photo frames, and corporate merchandise in volume. Enjoy up to 45% tiered discounts, digital mockups, and priority dispatch."
+  "Order custom printed apparel, drinkware, photo frames, and corporate merchandise in volume with custom digital mockups and priority dispatch."
+
+let bulkCategories: BulkCatalogCategory[] = []
+try {
+  const catalogCategories = await getAllCategories()
+  bulkCategories = catalogCategories
+    .map((cat) => {
+      const seenSlugs = new Set<string>()
+      const uniqueProducts = cat.products
+        .filter((p) => {
+          if (!p.slug || seenSlugs.has(p.slug)) return false
+          seenSlugs.add(p.slug)
+          return true
+        })
+        .map((p) => ({
+          id: p.id,
+          slug: p.slug,
+          title: p.title,
+        }))
+
+      return {
+        id: cat.id,
+        title: cat.title,
+        subcategoryIds: cat.subcategories.map((sub) => sub.id),
+        products: uniqueProducts,
+      }
+    })
+    .filter((cat) => cat.products.length > 0)
+} catch (err) {
+  console.warn("Could not load catalog categories for bulk order page:", err)
+}
 ---
 
 <Layout
@@ -83,147 +108,12 @@ const description =
         </div>
 
         <!-- React Island: TanStack Form -->
-        <BulkOrderForm client:load />
+        <BulkOrderForm client:load categories={bulkCategories} />
       </div>
 
-      <!-- ================= RIGHT COLUMN: TIERS, BENEFITS & FAQ ================= -->
+      <!-- ================= RIGHT COLUMN: ASSISTANCE ================= -->
       <aside class="space-y-6 lg:sticky lg:top-24 lg:col-span-4">
-        <!-- 1. Volume Discount Tiers -->
-        <Card className="space-y-4 border-border/80 p-5 sm:p-6">
-          <div
-            class="flex items-center justify-between border-b border-border/50 pb-3"
-          >
-            <h3
-              class="flex items-center gap-2 font-heading text-base font-bold text-foreground"
-            >
-              <Layers className="size-4 text-primary" />
-              <span>Volume Discount Tiers</span>
-            </h3>
-            <Badge variant="secondary" className="font-mono text-[10px]"
-              >Min 40 units</Badge
-            >
-          </div>
-
-          <div class="space-y-3 text-xs">
-            <div
-              class="flex items-center justify-between rounded-xl border border-border/50 bg-muted/40 p-2.5"
-            >
-              <div class="space-y-0.5">
-                <span class="font-semibold text-foreground">40 – 99 Units</span>
-                <p class="text-[11px] text-muted-foreground">
-                  Standard corporate batch
-                </p>
-              </div>
-              <span
-                class="rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 font-mono font-bold text-amber-600"
-              >
-                15% OFF
-              </span>
-            </div>
-
-            <div
-              class="flex items-center justify-between rounded-xl border border-border/50 bg-muted/40 p-2.5"
-            >
-              <div class="space-y-0.5">
-                <span class="font-semibold text-foreground"
-                  >100 – 249 Units</span
-                >
-                <p class="text-[11px] text-muted-foreground">
-                  College events &amp; clubs
-                </p>
-              </div>
-              <span
-                class="rounded-md border border-blue-500/20 bg-blue-500/10 px-2 py-0.5 font-mono font-bold text-blue-600"
-              >
-                25% OFF
-              </span>
-            </div>
-
-            <div
-              class="flex items-center justify-between rounded-xl border border-border/50 bg-muted/40 p-2.5"
-            >
-              <div class="space-y-0.5">
-                <span class="font-semibold text-foreground"
-                  >250 – 499 Units</span
-                >
-                <p class="text-[11px] text-muted-foreground">
-                  Exhibitions &amp; conferences
-                </p>
-              </div>
-              <span
-                class="rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono font-bold text-primary"
-              >
-                35% OFF
-              </span>
-            </div>
-
-            <div
-              class="flex items-center justify-between rounded-xl border border-primary/30 bg-primary/10 p-2.5"
-            >
-              <div class="space-y-0.5">
-                <span class="font-semibold text-foreground">500+ Units</span>
-                <p class="text-[11px] text-muted-foreground">
-                  Mega bulk / Annual supply
-                </p>
-              </div>
-              <span
-                class="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 font-mono font-bold text-emerald-600"
-              >
-                45% OFF
-              </span>
-            </div>
-          </div>
-        </Card>
-
-        <!-- 2. What's Included in Every Bulk Order -->
-        <Card className="space-y-3.5 border-border/80 p-5 sm:p-6">
-          <h3 class="font-heading text-base font-bold text-foreground">
-            What You Get With RS Prints
-          </h3>
-
-          <ul class="space-y-2.5 text-xs text-muted-foreground">
-            <li class="flex items-start gap-2">
-              <CheckCircle2
-                className="mt-0.5 size-4 shrink-0 text-emerald-500"
-              />
-              <span
-                ><strong class="text-foreground">Free 3D/Digital Mockup</strong> before
-                production begins so you can approve logo scale and colors.</span
-              >
-            </li>
-            <li class="flex items-start gap-2">
-              <CheckCircle2
-                className="mt-0.5 size-4 shrink-0 text-emerald-500"
-              />
-              <span
-                ><strong class="text-foreground"
-                  >GST Invoicing &amp; Compliance</strong
-                > with proper HSN codes for hassle-free business expense claims.</span
-              >
-            </li>
-            <li class="flex items-start gap-2">
-              <CheckCircle2
-                className="mt-0.5 size-4 shrink-0 text-emerald-500"
-              />
-              <span
-                ><strong class="text-foreground"
-                  >Single or Multi-Location Delivery</strong
-                > options across India with insured transit.</span
-              >
-            </li>
-            <li class="flex items-start gap-2">
-              <CheckCircle2
-                className="mt-0.5 size-4 shrink-0 text-emerald-500"
-              />
-              <span
-                ><strong class="text-foreground">Dedicated Account Lead</strong> assigned
-                to track your order from printing to dispatch.</span
-              >
-            </li>
-          </ul>
-        </Card>
-
-        <!-- 3. Direct Contact Assistance -->
+        <!-- Direct Contact Assistance -->
         <Card className="space-y-3 border-border/80 bg-muted/20 p-5 sm:p-6">
           <h3 class="font-heading text-sm font-bold text-foreground">
             Need Immediate Assistance?

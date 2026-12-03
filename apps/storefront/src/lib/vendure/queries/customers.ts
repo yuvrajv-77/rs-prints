@@ -10,6 +10,24 @@ export const GET_ACTIVE_CUSTOMER = graphql(`
       lastName
       emailAddress
       phoneNumber
+      addresses {
+        id
+        fullName
+        company
+        streetLine1
+        streetLine2
+        city
+        province
+        postalCode
+        country {
+          id
+          code
+          name
+        }
+        phoneNumber
+        defaultShippingAddress
+        defaultBillingAddress
+      }
     }
   }
 `);

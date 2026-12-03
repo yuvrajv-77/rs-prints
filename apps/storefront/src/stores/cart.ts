@@ -11,6 +11,8 @@ import {
   removeOrderLine,
   applyCouponCode,
   removeCouponCode,
+  transitionOrderToState,
+  type OrderActionResult,
 } from "@/lib/vendure/mutations/orders";
 import { hydrateCustomizationsFromOrder } from "@/stores/customization";
 import { toast } from "@/components/ui/toast";
@@ -46,6 +48,28 @@ export const $cartTotal = computed($cart, (state) => {
 });
 
 export const $cartLines = computed($cart, (state) => state.order?.lines ?? []);
+
+/**
+ * Ensures the active order is in `AddingItems` state before modifying lines or coupons,
+ * and retries once if Vendure reports an AddingItems state error due to stale client state.
+ */
+async function withAddingItemsRetry(
+  action: () => Promise<OrderActionResult>
+): Promise<OrderActionResult> {
+  const currentState = $cart.get().order?.state;
+  if (currentState && currentState !== "AddingItems") {
+    await transitionOrderToState("AddingItems").catch(() => {});
+  }
+
+  let result = await action();
+  if (result.error && result.error.toLowerCase().includes("addingitems")) {
+    const recovered = await transitionOrderToState("AddingItems").catch(() => ({ error: undefined }));
+    if (!("error" in recovered) || !recovered.error) {
+      result = await action();
+    }
+  }
+  return result;
+}
 
 /**
  * Fetch the active order from Vendure.
@@ -104,7 +128,9 @@ export async function addToCart(
   });
 
   try {
-    const result = await addItemToOrder(productVariantId, quantity, options?.customFields);
+    const result = await withAddingItemsRetry(() =>
+      addItemToOrder(productVariantId, quantity, options?.customFields)
+    );
 
     if (result.order) {
       hydrateCustomizationsFromOrder(result.order.lines);
@@ -121,7 +147,7 @@ export async function addToCart(
           : `${quantity} ${quantity === 1 ? "item" : "items"} added to your cart`;
 
         toast.add({
-          title: "Added to Cart!",
+          title: "Your item has been added to the cart",
           description: details,
           type: "success",
         });
@@ -181,7 +207,9 @@ export async function updateLineQuantity(
   });
 
   try {
-    const result = await adjustOrderLine(orderLineId, quantity, customFields);
+    const result = await withAddingItemsRetry(() =>
+      adjustOrderLine(orderLineId, quantity, customFields)
+    );
 
     if (result.order) {
       hydrateCustomizationsFromOrder(result.order.lines);
@@ -232,7 +260,7 @@ export async function removeLineItem(orderLineId: string): Promise<boolean> {
   });
 
   try {
-    const result = await removeOrderLine(orderLineId);
+    const result = await withAddingItemsRetry(() => removeOrderLine(orderLineId));
 
     if (result.order) {
       $cart.set({
@@ -290,7 +318,7 @@ export async function applyCoupon(couponCode: string): Promise<boolean> {
   });
 
   try {
-    const result = await applyCouponCode(trimmed);
+    const result = await withAddingItemsRetry(() => applyCouponCode(trimmed));
 
     if (result.order) {
       $cart.set({
@@ -345,7 +373,7 @@ export async function removeCoupon(couponCode: string): Promise<boolean> {
   });
 
   try {
-    const result = await removeCouponCode(couponCode);
+    const result = await withAddingItemsRetry(() => removeCouponCode(couponCode));
 
     if (result.order) {
       $cart.set({

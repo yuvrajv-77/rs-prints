@@ -9,6 +9,7 @@ allowBuilds:
   msw: true
   workerd: true
   canvas: false
+  re2: true
 
 minimumReleaseAgeExclude:
   - '@cloudflare/workerd-darwin-64@1.20261116.1'

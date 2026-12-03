@@ -22,7 +22,7 @@ export default function Footer() {
 
                 {/* Main Content Area (Clean typographic elegance) */}
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-8">
-                    
+
                     {/* Brand & Mission Statement */}
                     <div className="max-w-md space-y-3">
                         <a href="/" data-astro-prefetch="hover" className="inline-flex items-center gap-2.5 sm:gap-3 group select-none">
@@ -90,36 +90,36 @@ export default function Footer() {
 
                     {/* Navigation, Legal & Helpdesk */}
                     <div className="flex flex-wrap items-start sm:items-center gap-x-6 sm:gap-x-7 gap-y-3 text-sm font-medium">
-                        <a 
-                            href="/about" 
+                        <a
+                            href="/about"
                             data-astro-prefetch="hover"
                             className="text-foreground/80 hover:text-foreground transition-colors hover:underline underline-offset-4"
                         >
                             About Us
                         </a>
-                        <a 
-                            href="/privacy-policy" 
+                        <a
+                            href="/privacy-policy"
                             data-astro-prefetch="hover"
                             className="text-foreground/80 hover:text-foreground transition-colors hover:underline underline-offset-4"
                         >
                             Privacy Policy
                         </a>
-                        <a 
-                            href="/terms-and-conditions" 
+                        <a
+                            href="/terms-and-conditions"
                             data-astro-prefetch="hover"
                             className="text-foreground/80 hover:text-foreground transition-colors hover:underline underline-offset-4"
                         >
                             Terms & Conditions
                         </a>
-                        <a 
-                            href="/shipping-and-refund-policy" 
+                        <a
+                            href="/shipping-and-refund-policy"
                             data-astro-prefetch="hover"
                             className="text-foreground/80 hover:text-foreground transition-colors hover:underline underline-offset-4"
                         >
                             Shipping & Returns
                         </a>
-                        <a 
-                            href="/contact" 
+                        <a
+                            href="/contact"
                             data-astro-prefetch="hover"
                             className="inline-flex items-center gap-1 text-primary font-semibold hover:underline underline-offset-4"
                         >
@@ -140,10 +140,10 @@ export default function Footer() {
                             <span className="size-1.5 rounded-full bg-foreground" />
                         </div>
                     </div>
-                    <span>Crafted for creators & custom apparel.</span>
+                    <span>Built by Yuvraj &amp; his bot buddy Antigravity.</span>
                 </div>
 
-               
+
 
             </div>
         </footer>

@@ -93,20 +93,30 @@ export async function openRazorpayCheckout(
   }
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let lastFailureMessage: string | null = null;
+
     const rzp = new window.Razorpay!({
       ...options,
       handler: (response: RazorpayResponse) => {
+        if (settled) return;
+        settled = true;
         resolve(response);
       },
       modal: {
         ondismiss: () => {
-          reject(new Error("Payment was cancelled by the user."));
+          if (settled) return;
+          settled = true;
+          reject(new Error(lastFailureMessage || "Payment was cancelled by the user."));
         },
       },
     });
 
+    // Keep the Promise pending on payment.failed because Razorpay keeps the modal open
+    // so the user can retry with another payment method. Only reject if they dismiss it.
     rzp.on("payment.failed", (response: any) => {
-      reject(new Error(response?.error?.description || "Payment failed. Please try again."));
+      lastFailureMessage =
+        response?.error?.description || "Payment failed. Please try again.";
     });
 
     rzp.open();

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react"
+import brandConfig from "@/data/brandConfig.json"
 import type { Product } from "@/types/product"
 import { Button } from "@/components/ui/button"
 import { Sparkles, MessageCircleIcon } from "lucide-react"
@@ -26,8 +27,8 @@ export default function ProductStickyBar({ product }: ProductStickyBarProps) {
 
   if (!isVisible) return null
 
-  const whatsappUrl = `https://wa.me/919876543210?text=${encodeURIComponent(
-    `Hi RS Prints, I'm viewing ${product.title} and want to place a quick order.`
+  const whatsappUrl = `${brandConfig.contact.whatsapp.url}?text=${encodeURIComponent(
+    `Hi ${brandConfig.brand.name}, I'm viewing ${product.title} and want to place a quick order.`
   )}`
 
   return (

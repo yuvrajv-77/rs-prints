@@ -26,10 +26,10 @@ export const DEFAULT_HERO_BANNERS: BannerSlide[] = [
   {
     id: "bulk-orders",
     image: "/bulk-order-banner.png",
-    alt: "RS Prints Bulk & Corporate Orders - Tiered Volume Discounts",
+    alt: "RS Prints Bulk & Corporate Orders",
     href: "/bulk-order",
     title: "Bulk & Corporate Gifting",
-    subtitle: "Tiered volume discounts up to 45% with free digital proofs",
+    subtitle: "Custom bulk printing and corporate gifting with free digital proofs",
     bgClass: "bg-[#18160c]",
     objectFit: "contain",
   },

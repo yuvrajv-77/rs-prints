@@ -1,6 +1,8 @@
 "use client"
 
-import React, { useState, useMemo } from "react"
+import React, { useState, useMemo, useEffect, useRef } from "react"
+import brandConfig from "@/data/brandConfig.json"
+import { sanitizeIndianPhone, validateIndianPhone } from "@/lib/phone"
 import { useForm } from "@tanstack/react-form"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -24,60 +26,248 @@ import {
   SelectLabel,
 } from "@/components/ui/select"
 import { Card } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Toaster, toast } from "@/components/ui/toast"
-import { PARENT_CATEGORIES, getAllProducts } from "@/data/products"
-import brandConfig from "@/data/brandConfig.json"
+import { getAllCategories } from "@/lib/catalog"
 import {
   Send,
   Building2,
   User,
-  Phone,
   Mail,
   Package,
-  Layers,
-  Calendar,
   MessageSquare,
-  Sparkles,
   CheckCircle2,
-  AlertCircle,
   Plus,
   Minus,
 } from "lucide-react"
 
-export default function BulkOrderForm() {
-  const [selectedCategory, setSelectedCategory] = useState<string>("")
-  const [selectedProduct, setSelectedProduct] = useState<string>("")
-  const [selectedTimeline, setSelectedTimeline] = useState<string>("Standard (5-7 business days)")
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
+export interface BulkCatalogProduct {
+  id: string
+  slug: string
+  title: string
+}
 
-  // Catalog products for dynamic selection
-  const allProducts = useMemo(() => getAllProducts(), [])
+export interface BulkCatalogCategory {
+  id: string
+  title: string
+  subcategoryIds?: string[]
+  products: BulkCatalogProduct[]
+}
+
+interface BulkOrderFormProps {
+  categories?: BulkCatalogCategory[]
+}
+
+interface ParsedUrlProductSpecs {
+  categoryParam: string
+  subcategoryParam: string
+  productParam: string
+  productNameParam: string
+  quantityParam: number | null
+  specsMessage: string
+}
+
+function parseUrlProductSpecs(): ParsedUrlProductSpecs {
+  if (typeof window === "undefined") {
+    return {
+      categoryParam: "",
+      subcategoryParam: "",
+      productParam: "",
+      productNameParam: "",
+      quantityParam: null,
+      specsMessage: "",
+    }
+  }
+
+  const sp = new URLSearchParams(window.location.search)
+  const categoryParam = (sp.get("category") || "").trim()
+  const subcategoryParam = (sp.get("subcategory") || "").trim()
+  const productParam = (sp.get("product") || "").trim()
+  const productNameParam = (sp.get("productName") || "").trim()
+  const variantParam = (sp.get("variant") || "").trim()
+  const skuParam = (sp.get("sku") || "").trim()
+  const optionsParam = (sp.get("options") || "").trim()
+  const materialParam = (sp.get("material") || "").trim()
+  const methodParam = (sp.get("method") || "").trim()
+  const rawQty = sp.get("quantity")
+  const parsedQty = rawQty ? Number(rawQty) : NaN
+  const quantityParam = Number.isFinite(parsedQty) && parsedQty >= 40 ? parsedQty : null
+
+  const specLines: string[] = []
+  if (productNameParam || productParam) {
+    specLines.push(`Product: ${productNameParam || productParam}`)
+  }
+  if (variantParam) {
+    specLines.push(`Variant: ${variantParam}`)
+  }
+  if (optionsParam) {
+    specLines.push(`Selected Options: ${optionsParam}`)
+  }
+  if (materialParam) {
+    specLines.push(`Material: ${materialParam}`)
+  }
+  if (methodParam) {
+    specLines.push(`Print Method: ${methodParam}`)
+  }
+  if (skuParam) {
+    specLines.push(`SKU: ${skuParam}`)
+  }
+
+  const specsMessage =
+    specLines.length > 0
+      ? `Requesting a bulk quote with the following product specifications:\n${specLines.join("\n")}\n\nAdditional customization notes: `
+      : ""
+
+  return {
+    categoryParam,
+    subcategoryParam,
+    productParam,
+    productNameParam,
+    quantityParam,
+    specsMessage,
+  }
+}
+
+function resolvePrefillSelection(
+  categories: BulkCatalogCategory[],
+  parsed: ParsedUrlProductSpecs
+): {
+  categoryId: string
+  productValue: string
+  customProductValue: string
+} {
+  const { categoryParam, subcategoryParam, productParam, productNameParam } = parsed
+  const normalize = (val: string) => val.trim().toLowerCase()
+
+  const targetCat = normalize(categoryParam)
+  const targetSub = normalize(subcategoryParam)
+  const targetProd = normalize(productParam)
+  const targetProdName = normalize(productNameParam)
+
+  let matchedCategory: BulkCatalogCategory | undefined
+
+  // 1. Prefer matching the category that actually contains the requested product
+  if (targetProd || targetProdName) {
+    matchedCategory = categories.find((cat) =>
+      cat.products.some(
+        (p) =>
+          (targetProd && (normalize(p.slug) === targetProd || normalize(p.id) === targetProd)) ||
+          (targetProdName && normalize(p.title) === targetProdName)
+      )
+    )
+  }
+
+  // 2. Otherwise match by category slug/title or subcategory slug
+  if (!matchedCategory && targetCat) {
+    matchedCategory = categories.find(
+      (cat) =>
+        normalize(cat.id) === targetCat ||
+        normalize(cat.title) === targetCat ||
+        cat.subcategoryIds?.some((subId) => normalize(subId) === targetCat)
+    )
+  }
+
+  if (!matchedCategory && targetSub) {
+    matchedCategory = categories.find(
+      (cat) =>
+        normalize(cat.id) === targetSub ||
+        cat.subcategoryIds?.some((subId) => normalize(subId) === targetSub)
+    )
+  }
+
+  if (!matchedCategory) {
+    return {
+      categoryId: "",
+      productValue: targetProd || targetProdName ? "other" : "",
+      customProductValue: productNameParam || productParam,
+    }
+  }
+
+  if (!targetProd && !targetProdName) {
+    return {
+      categoryId: matchedCategory.id,
+      productValue: "",
+      customProductValue: "",
+    }
+  }
+
+  const matchedProduct = matchedCategory.products.find(
+    (p) =>
+      (targetProd && (normalize(p.slug) === targetProd || normalize(p.id) === targetProd)) ||
+      (targetProdName && normalize(p.title) === targetProdName)
+  )
+
+  if (matchedProduct) {
+    return {
+      categoryId: matchedCategory.id,
+      productValue: matchedProduct.slug,
+      customProductValue: "",
+    }
+  }
+
+  return {
+    categoryId: matchedCategory.id,
+    productValue: "other",
+    customProductValue: productNameParam || productParam,
+  }
+}
+
+export default function BulkOrderForm({ categories: initialCategories = [] }: BulkOrderFormProps) {
+  const [catalogCategories, setCatalogCategories] = useState<BulkCatalogCategory[]>(initialCategories)
+  const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(initialCategories.length === 0)
+  const [initialUrlSpecs] = useState<ParsedUrlProductSpecs>(() => parseUrlProductSpecs())
+  const initialPrefill = useMemo(
+    () => resolvePrefillSelection(initialCategories, initialUrlSpecs),
+    [initialCategories, initialUrlSpecs]
+  )
+
+  const [selectedCategory, setSelectedCategory] = useState<string>(initialPrefill.categoryId)
+  const [selectedProduct, setSelectedProduct] = useState<string>(initialPrefill.productValue)
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
+  const hasAppliedUrlPrefillRef = useRef<boolean>(initialCategories.length > 0)
+
+  // Flat list of all products across dynamic categories
+  const allProducts = useMemo(() => {
+    const seen = new Set<string>()
+    const list: BulkCatalogProduct[] = []
+    for (const cat of catalogCategories) {
+      for (const prod of cat.products) {
+        if (!seen.has(prod.slug)) {
+          seen.add(prod.slug)
+          list.push(prod)
+        }
+      }
+    }
+    return list
+  }, [catalogCategories])
+
+  const categoryLabelMap = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const cat of catalogCategories) {
+      map.set(cat.id, cat.title)
+    }
+    return map
+  }, [catalogCategories])
+
+  const productLabelMap = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const prod of allProducts) {
+      map.set(prod.slug, prod.title)
+    }
+    map.set("other", "Other / Custom Specification")
+    return map
+  }, [allProducts])
 
   // Filter products matching currently selected category
   const availableProducts = useMemo(() => {
     if (!selectedCategory) return []
-    const parent = PARENT_CATEGORIES.find((c) => c.id === selectedCategory)
-    if (!parent) return []
-
-    // Gather slugs from parent's subcategories
-    const allSlugs = parent.subcategories.flatMap((sub) => sub.slugs)
-    return allProducts.filter((p) => allSlugs.includes(p.slug))
-  }, [selectedCategory, allProducts])
-
-  // Bulk discount tier calculation
-  const getDiscountTier = (qty: number) => {
-    if (qty >= 500) return { label: "45% Mega Bulk Discount", color: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30" }
-    if (qty >= 250) return { label: "35% Bulk Discount", color: "bg-primary/10 text-primary border-primary/30" }
-    if (qty >= 100) return { label: "25% Volume Discount", color: "bg-blue-500/10 text-blue-600 border-blue-500/30" }
-    if (qty >= 40) return { label: "15% Tier-1 Discount", color: "bg-amber-500/10 text-amber-600 border-amber-500/30" }
-    return { label: "Min 40 units required", color: "bg-destructive/10 text-destructive border-destructive/30" }
-  }
+    const matched = catalogCategories.find((c) => c.id === selectedCategory)
+    return matched ? matched.products : []
+  }, [selectedCategory, catalogCategories])
 
   // TanStack Form Setup
   const form = useForm({
@@ -86,12 +276,12 @@ export default function BulkOrderForm() {
       phone: "",
       email: "",
       companyName: "",
-      category: "",
-      product: "",
-      customProduct: "",
-      quantity: 50,
+      category: initialPrefill.categoryId,
+      product: initialPrefill.productValue,
+      customProduct: initialPrefill.customProductValue,
+      quantity: initialUrlSpecs.quantityParam ?? 50,
       timeline: "Standard (5-7 business days)",
-      message: "",
+      message: initialUrlSpecs.specsMessage,
     },
     onSubmit: async ({ value }) => {
       // Validate minimum quantity
@@ -126,7 +316,7 @@ export default function BulkOrderForm() {
 
       try {
         // Resolve category title
-        const catObj = PARENT_CATEGORIES.find((c) => c.id === value.category)
+        const catObj = catalogCategories.find((c) => c.id === value.category)
         const categoryTitle = catObj ? catObj.title : value.category
 
         // Resolve product title
@@ -139,7 +329,7 @@ export default function BulkOrderForm() {
         }
 
         // WhatsApp number from config
-        const whatsappNumber =  "917905146108"
+        const whatsappNumber = "917905146108"
 
         // Format professional WhatsApp message with clean markdown & universal emojis
         const messageLines = [
@@ -160,7 +350,7 @@ export default function BulkOrderForm() {
           "💬 *Customization & Printing Details:*",
           `${value.message.trim()}`,
           "----------------------------------------",
-          "_Sent via RS Prints Bulk Order Portal (rsprints.in)_",
+          `_Sent via ${brandConfig.brand.name} Bulk Order Portal (${brandConfig.brand.siteUrl.replace(/^https?:\/\//, "")})_`,
         ]
 
         const formattedText = messageLines.join("\n")
@@ -178,7 +368,7 @@ export default function BulkOrderForm() {
           window.open(waUrl, "_blank")
           setIsSubmitting(false)
         }, 300)
-      } catch (err) {
+      } catch {
         setIsSubmitting(false)
         toast.add({
           title: "Error Sending Request",
@@ -188,6 +378,67 @@ export default function BulkOrderForm() {
       }
     },
   })
+
+  // Fallback client fetch if SSR did not provide categories
+  useEffect(() => {
+    if (initialCategories.length > 0) return
+
+    let active = true
+    getAllCategories()
+      .then((cats) => {
+        if (!active) return
+        const mapped: BulkCatalogCategory[] = cats
+          .map((cat) => {
+            const seenSlugs = new Set<string>()
+            const uniqueProducts = cat.products
+              .filter((p) => {
+                if (!p.slug || seenSlugs.has(p.slug)) return false
+                seenSlugs.add(p.slug)
+                return true
+              })
+              .map((p) => ({
+                id: p.id,
+                slug: p.slug,
+                title: p.title,
+              }))
+            return {
+              id: cat.id,
+              title: cat.title,
+              subcategoryIds: cat.subcategories.map((sub) => sub.id),
+              products: uniqueProducts,
+            }
+          })
+          .filter((cat) => cat.products.length > 0)
+
+        setCatalogCategories(mapped)
+
+        if (!hasAppliedUrlPrefillRef.current && mapped.length > 0) {
+          hasAppliedUrlPrefillRef.current = true
+          const prefill = resolvePrefillSelection(mapped, initialUrlSpecs)
+          if (prefill.categoryId) {
+            setSelectedCategory(prefill.categoryId)
+            form.setFieldValue("category", prefill.categoryId)
+          }
+          if (prefill.productValue) {
+            setSelectedProduct(prefill.productValue)
+            form.setFieldValue("product", prefill.productValue)
+          }
+          if (prefill.customProductValue) {
+            form.setFieldValue("customProduct", prefill.customProductValue)
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn("Could not load dynamic categories on client:", err)
+      })
+      .finally(() => {
+        if (active) setIsLoadingCatalog(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [initialCategories.length, initialUrlSpecs, form])
 
   return (
     <div className="w-full">
@@ -240,7 +491,7 @@ export default function BulkOrderForm() {
                           type="text"
                           value={field.state.value}
                           onBlur={field.handleBlur}
-                          onChange={(e) => field.handleChange(e.target.value)}
+                          onChange={(e) => field.handleChange(sanitizeIndianPhone(e.target.value))}
                           placeholder="e.g. Vikram Sharma"
                           aria-invalid={!!error}
                         />
@@ -255,12 +506,7 @@ export default function BulkOrderForm() {
               <form.Field
                 name="phone"
                 validators={{
-                  onChange: ({ value }) => {
-                    const cleaned = value.replace(/\D/g, "")
-                    if (!value.trim()) return "Phone / WhatsApp number is required."
-                    if (cleaned.length < 10) return "Please enter a valid 10-digit mobile number."
-                    return undefined
-                  },
+                  onChange: ({ value }) => validateIndianPhone(value, true),
                 }}
               >
                 {(field) => {
@@ -280,7 +526,7 @@ export default function BulkOrderForm() {
                           type="tel"
                           value={field.state.value}
                           onBlur={field.handleBlur}
-                          onChange={(e) => field.handleChange(e.target.value)}
+                          onChange={(e) => field.handleChange(sanitizeIndianPhone(e.target.value))}
                           placeholder="98765 43210"
                           aria-invalid={!!error}
                           maxLength={10}
@@ -324,7 +570,7 @@ export default function BulkOrderForm() {
                           type="email"
                           value={field.state.value}
                           onBlur={field.handleBlur}
-                          onChange={(e) => field.handleChange(e.target.value)}
+                          onChange={(e) => field.handleChange(sanitizeIndianPhone(e.target.value))}
                           placeholder="vikram@company.com"
                           aria-invalid={!!error}
                         />
@@ -372,7 +618,7 @@ export default function BulkOrderForm() {
               <span>Order Specifications</span>
             </FieldLegend>
             <FieldDescription>
-              Select your desired category, target product, and volume. Bulk discounts apply automatically.
+              Select your desired category, target product, and order volume.
             </FieldDescription>
 
             <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
@@ -392,6 +638,9 @@ export default function BulkOrderForm() {
                       </FieldLabel>
                       <Select
                         value={field.state.value}
+                        itemToStringLabel={(val) =>
+                          val ? categoryLabelMap.get(String(val)) ?? String(val) : ""
+                        }
                         onValueChange={(val) => {
                           const nextVal = val ?? ""
                           field.handleChange(nextVal)
@@ -400,14 +649,21 @@ export default function BulkOrderForm() {
                           form.setFieldValue("product", "")
                           setSelectedProduct("")
                         }}
+                        disabled={isLoadingCatalog && catalogCategories.length === 0}
                       >
                         <SelectTrigger className="w-full h-10 rounded-xl bg-input/40 border border-border/80">
-                          <SelectValue placeholder="Select category..." />
+                          <SelectValue
+                            placeholder={
+                              isLoadingCatalog && catalogCategories.length === 0
+                                ? "Loading categories..."
+                                : "Select category..."
+                            }
+                          />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectGroup>
                             <SelectLabel>Catalog Categories</SelectLabel>
-                            {PARENT_CATEGORIES.map((cat) => (
+                            {catalogCategories.map((cat) => (
                               <SelectItem key={cat.id} value={cat.id}>
                                 {cat.title}
                               </SelectItem>
@@ -421,7 +677,7 @@ export default function BulkOrderForm() {
                 }}
               </form.Field>
 
-              {/* Product Select (Dynamically Populated) */}
+              {/* Product Select (Dynamically Populated from Vendure Collections) */}
               <form.Field
                 name="product"
                 validators={{
@@ -441,12 +697,15 @@ export default function BulkOrderForm() {
                       </FieldLabel>
                       <Select
                         value={field.state.value}
+                        itemToStringLabel={(val) =>
+                          val ? productLabelMap.get(String(val)) ?? String(val) : ""
+                        }
                         onValueChange={(val) => {
                           const nextVal = val ?? ""
                           field.handleChange(nextVal)
                           setSelectedProduct(nextVal)
                         }}
-                        disabled={!selectedCategory}
+                        disabled={!selectedCategory && selectedProduct !== "other"}
                       >
                         <SelectTrigger className="w-full h-10 rounded-xl bg-input/40 border border-border/80">
                           <SelectValue
@@ -490,7 +749,7 @@ export default function BulkOrderForm() {
                           id={field.name}
                           name={field.name}
                           value={field.state.value}
-                          onChange={(e) => field.handleChange(e.target.value)}
+                          onChange={(e) => field.handleChange(sanitizeIndianPhone(e.target.value))}
                           placeholder="e.g. 24oz Stainless Steel Tumbler with Matte Black Powder Coating"
                           className="h-10 rounded-xl bg-input/40 border border-border/80"
                         />
@@ -515,17 +774,11 @@ export default function BulkOrderForm() {
               >
                 {(field) => {
                   const error = field.state.meta.isTouched && field.state.meta.errors[0]
-                  const tier = getDiscountTier(Number(field.state.value) || 0)
                   return (
                     <Field data-invalid={!!error}>
-                      <div className="flex items-center justify-between">
-                        <FieldLabel htmlFor={field.name}>
-                          Quantity (Min. 40 units) <span className="text-destructive">*</span>
-                        </FieldLabel>
-                        <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md border ${tier.color}`}>
-                          {tier.label}
-                        </span>
-                      </div>
+                      <FieldLabel htmlFor={field.name}>
+                        Quantity (Min. 40 units) <span className="text-destructive">*</span>
+                      </FieldLabel>
 
                       <div className="flex items-center gap-2">
                         <Button
@@ -591,7 +844,6 @@ export default function BulkOrderForm() {
                       onValueChange={(val) => {
                         const nextVal = val ?? "Standard (5-7 business days)"
                         field.handleChange(nextVal)
-                        setSelectedTimeline(nextVal)
                       }}
                     >
                       <SelectTrigger className="w-full h-10 rounded-xl bg-input/40 border border-border/80">

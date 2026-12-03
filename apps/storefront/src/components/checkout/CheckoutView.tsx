@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from "react";
 import { useStore } from "@nanostores/react";
 import { $cart, fetchActiveOrder, clearCartState, applyCoupon, removeCoupon } from "@/stores/cart";
-import { clearCustomizationsForOrder } from "@/stores/customization";
+import { clearCustomizationsForOrder, parseOrderLineCustomization } from "@/stores/customization";
+import { formatAssetUrl } from "@/lib/vendure/client";
+import { sanitizeIndianPhone, validateIndianPhone, formatIndianPhone } from "@/lib/phone";
 import { $currentUser, fetchCurrentUser } from "@/stores/auth";
 import {
   getEligibleShippingMethods,
@@ -130,6 +132,8 @@ export default function CheckoutView() {
   const [city, setCity] = useState("");
   const [province, setProvince] = useState("Maharashtra");
   const [postalCode, setPostalCode] = useState("");
+  const savedAddresses = authState.customer?.addresses ?? [];
+  const [selectedAddressId, setSelectedAddressId] = useState<string>("");
 
   // Shipping & Payment Options
   const [shippingMethods, setShippingMethods] = useState<ShippingQuote[]>([]);
@@ -176,9 +180,30 @@ export default function CheckoutView() {
       if (!firstName && cust.firstName) setFirstName(cust.firstName);
       if (!lastName && cust.lastName) setLastName(cust.lastName);
       if (!email && cust.emailAddress) setEmail(cust.emailAddress);
-      if (!phone && cust.phoneNumber) setPhone(cust.phoneNumber);
+      if (!phone && cust.phoneNumber) setPhone(sanitizeIndianPhone(cust.phoneNumber));
     }
   }, [authState.customer, order?.customer]);
+
+  // 2b. Auto-select default saved address if available and form is not yet filled
+  const applySavedAddress = (addr: (typeof savedAddresses)[number]) => {
+    setSelectedAddressId(addr.id);
+    setStreetLine1(addr.streetLine1 || "");
+    setStreetLine2(addr.streetLine2 || "");
+    setCity(addr.city || "");
+    setProvince(addr.province || "Maharashtra");
+    setPostalCode(addr.postalCode || "");
+    if (addr.phoneNumber) {
+      setPhone(sanitizeIndianPhone(addr.phoneNumber));
+    }
+  };
+
+  useEffect(() => {
+    if (savedAddresses.length > 0 && !selectedAddressId) {
+      const preferred =
+        savedAddresses.find((a) => a.defaultShippingAddress) || savedAddresses[0];
+      applySavedAddress(preferred);
+    }
+  }, [savedAddresses, selectedAddressId]);
 
   // 2b. Prefill address from order if already set
   useEffect(() => {
@@ -261,11 +286,12 @@ export default function CheckoutView() {
       setErrorMessage("Please provide a valid email address for your order confirmation.");
       return;
     }
-    const cleanPhone = phone.replace(/\D/g, "");
-    if (cleanPhone.length < 10) {
-      setErrorMessage("Please enter a valid 10-digit mobile number for delivery updates.");
+    const phoneErr = validateIndianPhone(phone, true);
+    if (phoneErr) {
+      setErrorMessage(phoneErr);
       return;
     }
+    const cleanPhone = formatIndianPhone(phone);
     if (!streetLine1.trim()) {
       setErrorMessage("Please provide your street or flat address.");
       return;
@@ -283,6 +309,12 @@ export default function CheckoutView() {
     setIsSubmitting(true);
 
     try {
+      // If a previous checkout attempt left the order in ArrangingPayment,
+      // return it to AddingItems before updating address/shipping details.
+      if (order?.state && order.state !== "AddingItems") {
+        await transitionOrderToState("AddingItems");
+      }
+
       // Step 1: Link Customer details to order if needed
       if (!order?.customer) {
         const customerRes = await setCustomerForOrder({
@@ -416,6 +448,9 @@ export default function CheckoutView() {
       }
     } catch (err: any) {
       console.error("Checkout submission failed:", err);
+      // Restore order to AddingItems so the cart remains editable if payment failed or was cancelled
+      await transitionOrderToState("AddingItems").catch(() => {});
+      await fetchActiveOrder().catch(() => {});
       const msg = err?.message || "An unexpected error occurred during checkout. Please try again.";
       setErrorMessage(msg);
       toast.add({
@@ -520,6 +555,33 @@ export default function CheckoutView() {
 
   return (
     <div className="container mx-auto px-4 py-6 sm:py-10 max-w-7xl">
+      {isSubmitting && (
+        <div
+          className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4 select-none"
+          role="status"
+          aria-live="assertive"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border bg-card p-6 sm:p-8 shadow-xl text-center space-y-4">
+            <Spinner className="size-10 text-primary mx-auto" />
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-bold text-foreground">
+                {selectedPaymentMethod === "razorpay"
+                  ? "Initiating Payment & Confirming Order..."
+                  : "Confirming Your Order..."}
+              </h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Please wait while we process your request. Do not close your browser, refresh the page, or click anywhere.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground bg-muted/60 px-3 py-1.5 rounded-full">
+              <Lock className="size-3.5 text-primary" />
+              <span>Secured Checkout</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Breadcrumb Navigation */}
       <div className="mb-6">
         <Breadcrumb>
@@ -647,33 +709,115 @@ export default function CheckoutView() {
                     <Input
                       id="phone"
                       type="tel"
+                      inputMode="numeric"
                       required
                       placeholder="9876543210"
                       className="pl-11 font-mono"
                       maxLength={10}
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                      onChange={(e) => setPhone(sanitizeIndianPhone(e.target.value))}
                     />
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Required for courier dispatch & OTP delivery.
-                  </p>
+                  {phone && validateIndianPhone(phone, true) ? (
+                    <p className="text-[11px] font-medium text-destructive">
+                      {validateIndianPhone(phone, true)}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      Required for courier dispatch & OTP delivery.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
 
             {/* Step 2: Shipping Delivery Address */}
             <div className="rounded-2xl border bg-card p-5 sm:p-6 shadow-xs">
-              <div className="flex items-center gap-2.5 mb-4 border-b pb-3">
-                <div className="flex size-7 items-center justify-center rounded-full bg-primary text-white text-xs font-bold">
-                  2
+              <div className="flex items-center justify-between gap-2.5 mb-4 border-b pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex size-7 items-center justify-center rounded-full bg-primary text-white text-xs font-bold">
+                    2
+                  </div>
+                  <h2 className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
+                    <MapPin className="size-4 text-primary" />
+                    <span>Delivery Address</span>
+                  </h2>
                 </div>
-                <h2 className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
-                  <MapPin className="size-4 text-primary" />
-                  <span>Delivery Address</span>
-                </h2>
+                {savedAddresses.length > 0 && (
+                  <a
+                    href="/account/addresses"
+                    className="text-[11px] font-medium text-primary hover:underline"
+                  >
+                    Manage Addresses
+                  </a>
+                )}
               </div>
 
+              {savedAddresses.length > 0 && (
+                <div className="space-y-2.5 mb-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {savedAddresses.map((addr) => {
+                      const isSelected = selectedAddressId === addr.id;
+                      return (
+                        <button
+                          key={addr.id}
+                          type="button"
+                          onClick={() => applySavedAddress(addr)}
+                          className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                            isSelected
+                              ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                              : "border-border hover:border-border/80 bg-background"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="text-xs font-bold text-foreground truncate">
+                              {addr.fullName || `${firstName} ${lastName}`.trim() || "Saved Address"}
+                            </span>
+                            {addr.defaultShippingAddress && (
+                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                                Default
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            {addr.streetLine1}
+                            {addr.streetLine2 ? `, ${addr.streetLine2}` : ""}
+                            <br />
+                            {addr.city}
+                            {addr.province ? `, ${addr.province}` : ""} - {addr.postalCode}
+                          </p>
+                          {addr.phoneNumber && (
+                            <p className="text-[11px] text-muted-foreground mt-1">
+                              Phone: <span className="text-foreground">{addr.phoneNumber}</span>
+                            </p>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAddressId("new");
+                      setStreetLine1("");
+                      setStreetLine2("");
+                      setCity("");
+                      setProvince("Maharashtra");
+                      setPostalCode("");
+                    }}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                      selectedAddressId === "new"
+                        ? "border-primary bg-primary/5 text-primary"
+                        : "border-dashed border-border text-muted-foreground hover:text-foreground hover:border-border/80"
+                    }`}
+                  >
+                    + Use a different / new delivery address
+                  </button>
+                </div>
+              )}
+
+              {(savedAddresses.length === 0 || selectedAddressId === "new") && (
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="streetLine1" className="text-xs font-semibold">
@@ -749,6 +893,7 @@ export default function CheckoutView() {
                   </div>
                 </div>
               </div>
+              )}
             </div>
 
             {/* Step 3: Shipping Method Selection */}
@@ -900,11 +1045,18 @@ export default function CheckoutView() {
                   const variant = line.productVariant;
                   const product = variant.product;
                   const productUrl = product?.slug ? `/products/${product.slug}` : "/products";
-                  const imageUrl =
+                  const customization = parseOrderLineCustomization(line);
+                  const rawVendureAsset =
                     line.featuredAsset?.preview ||
                     variant.featuredAsset?.preview ||
                     product?.featuredAsset?.preview ||
-                    "/placeholder-product.png";
+                    "";
+                  const imageUrl =
+                    customization?.front?.previewDataUrl ||
+                    customization?.front?.previewAssetUrl ||
+                    customization?.back?.previewDataUrl ||
+                    customization?.back?.previewAssetUrl ||
+                    (rawVendureAsset ? formatAssetUrl(rawVendureAsset) : "");
 
                   const isLineDiscounted =
                     typeof line.discountedUnitPriceWithTax === "number" &&
@@ -921,11 +1073,24 @@ export default function CheckoutView() {
                         className="size-12 rounded-lg bg-muted/40 border shrink-0 overflow-hidden flex items-center justify-center hover:opacity-85 transition-opacity"
                         title={`View ${product?.name || variant.name}`}
                       >
-                        <img
-                          src={imageUrl}
-                          alt={variant.name}
-                          className="size-full object-cover"
-                        />
+                        {imageUrl ? (
+                          <img
+                            src={imageUrl}
+                            alt={variant.name}
+                            className="size-full object-cover"
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                              const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
+                              if (fallback) fallback.style.display = "flex";
+                            }}
+                          />
+                        ) : null}
+                        <div
+                          className="size-full items-center justify-center text-muted-foreground/50"
+                          style={{ display: imageUrl ? "none" : "flex" }}
+                        >
+                          <ShoppingBag className="size-4" />
+                        </div>
                       </a>
                       <div className="flex-1 min-w-0">
                         <a

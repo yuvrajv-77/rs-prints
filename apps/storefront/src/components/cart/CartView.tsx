@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import brandConfig from "@/data/brandConfig.json";
 import { useStore } from "@nanostores/react";
 import {
   $cart,
@@ -637,7 +638,7 @@ export default function CartView() {
                 <div className="flex items-center gap-2">
                   <MessageCircle className="size-3.5 text-emerald-600 shrink-0" />
                   <a
-                    href="https://wa.me/919876543210"
+                    href={brandConfig.contact.whatsapp.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="hover:underline text-foreground/80"
