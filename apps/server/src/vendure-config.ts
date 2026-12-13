@@ -31,7 +31,7 @@ import path from 'path';
 import fs from 'fs';
 
 // Resolve brandConfig siteUrl if available
-let brandSiteUrl = 'https://thersprints.in';
+let brandSiteUrl = 'https://thersprints.com';
 try {
     const brandConfigPath = path.join(__dirname, '../../storefront/src/data/brandConfig.json');
     if (fs.existsSync(brandConfigPath)) {
@@ -221,6 +221,8 @@ export const config: VendureConfig = {
                 : (process.env.CORS_ORIGINS
                     ? process.env.CORS_ORIGINS.split(',').map(o => o.trim()).filter(Boolean)
                     : [
+                        'https://thersprints.com',
+                        'https://www.thersprints.com',
                         'https://rs-prints.y74125.workers.dev',
                         'https://rs-prints-api.duckdns.org',
                     ]),
